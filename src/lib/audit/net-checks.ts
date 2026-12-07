@@ -473,13 +473,13 @@ async function runPsiStrategy(
   if (apiKey) params.set('key', apiKey);
 
   let endpoint = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${params.toString()}`;
-  let res = await fetchWithRetry(endpoint, undefined, { timeoutMs: 20000, retries: 2 });
+  let res = await fetchWithRetry(endpoint, undefined, { timeoutMs: 22000, retries: 1 });
   let data = (await res.json()) as PsiResponse;
 
   if ((!res.ok || data.error) && apiKey && res.status === 403) {
     params.delete('key');
     endpoint = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${params.toString()}`;
-    res = await fetchWithRetry(endpoint, undefined, { timeoutMs: 20000, retries: 2 });
+    res = await fetchWithRetry(endpoint, undefined, { timeoutMs: 22000, retries: 1 });
     data = (await res.json()) as PsiResponse;
   }
 

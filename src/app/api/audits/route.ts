@@ -34,11 +34,11 @@ export async function POST(req: NextRequest) {
 
     const audit = createAuditRecord(client.id, url);
 
-    // Run audit asynchronously with a strict 90s safety timeout so it never hangs
+    // Run audit asynchronously with a 180s safety timeout so slow PSI/crawl calls complete reliably
     void (async () => {
       const safetyTimer = setTimeout(() => {
-        failAuditRecord(audit.id, 'Audit timed out after 90 seconds. Please retry.');
-      }, 90000);
+        failAuditRecord(audit.id, 'Audit timed out after 180 seconds. Please retry.');
+      }, 180000);
       try {
         const result = await runFullAudit({
           url,

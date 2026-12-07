@@ -38,7 +38,7 @@ export default function NewAuditPage() {
         setSubmitting(false);
         return;
       }
-      router.push(`/audits/${data.auditId}`);
+      router.push(`/audit/audits/${data.auditId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Network error');
       setSubmitting(false);

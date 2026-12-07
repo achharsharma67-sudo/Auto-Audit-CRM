@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { launchPlaywrightBrowser } from '../report/pdf';
+import { getPdfBrowser } from '../browser';
 import { fetchWithRetry } from './net-checks';
 import { CrawlResult, InternalPageSummary } from './types';
 
@@ -192,10 +192,10 @@ export async function crawlWebsite(targetUrl: string): Promise<{
   let browserMobileShot: string | null = null;
 
   if (needsBrowser) {
-    let browser: Awaited<ReturnType<typeof launchPlaywrightBrowser>> | null = null;
+    let managed: Awaited<ReturnType<typeof getPdfBrowser>> | null = null;
     try {
-      browser = await launchPlaywrightBrowser();
-      const ctx = await browser.newContext({
+      managed = await getPdfBrowser();
+      const ctx = await managed.browser.newContext({
         viewport: { width: 1280, height: 800 },
         userAgent:
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
@@ -215,11 +215,12 @@ export async function crawlWebsite(targetUrl: string): Promise<{
       await page.waitForTimeout(400);
       const mBuf = await page.screenshot({ type: 'jpeg', quality: 85, clip: { x: 0, y: 0, width: 390, height: 260 } });
       browserMobileShot = `data:image/jpeg;base64,${mBuf.toString('base64')}`;
-      await ctx.close();
+      await page.close().catch(() => {});
+      await ctx.close().catch(() => {});
     } catch {
-      // ignore if browser fallback also blocked
+      // ignore if browser fallback unavailable or blocked
     } finally {
-      if (browser) await browser.close().catch(() => {});
+      if (managed) await managed.close().catch(() => {});
     }
   }
 

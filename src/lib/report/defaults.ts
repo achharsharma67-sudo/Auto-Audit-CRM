@@ -12,7 +12,7 @@ export const DEFAULT_AGENCY_SETTINGS: AgencySettingsData = {
   team: [
     {
       role: 'SEO TEAM LEAD',
-      name: 'Amit Sharma',
+      name: 'Siddharth Verma',
       bio: '50+ enterprise websites. Audits, fixes and tracks until rankings and revenue scale.',
       photoUrl: '/report-assets/lead-1.jpg',
       support: [

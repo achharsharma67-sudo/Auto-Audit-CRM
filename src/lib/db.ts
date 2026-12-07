@@ -43,6 +43,8 @@ export interface AuditRow {
 
 interface SqliteDb {
   exec(sql: string): void;
+  close?: () => void;
+  pragma?: (stmt: string) => unknown;
   prepare(sql: string): {
     run(...params: unknown[]): { lastInsertRowid: number | bigint; changes: number };
     get(...params: unknown[]): unknown;
@@ -51,18 +53,78 @@ interface SqliteDb {
 }
 
 let dbInstance: SqliteDb | null = null;
+let dbDriver: 'node:sqlite' | 'better-sqlite3' | 'none' = 'none';
+let betterSqlite3Ctor: (new (p: string) => SqliteDb) | null | undefined = undefined;
+let betterSqlite3LoadPromise: Promise<void> | null = null;
+
+export function getDataDir(): string {
+  const dir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), 'data');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function getDbFilePath(): string {
+  return path.join(getDataDir(), 'audit-crm.db');
+}
+
+function getBuiltinNodeSqlite(): { DatabaseSync?: new (p: string) => SqliteDb } | null {
+  try {
+    const getBuiltin = (process as unknown as { getBuiltinModule?: (id: string) => unknown }).getBuiltinModule;
+    const mod = (getBuiltin?.('node:sqlite') ?? createRequire(import.meta.url)('node:sqlite')) as
+      | { DatabaseSync?: new (p: string) => SqliteDb }
+      | undefined;
+    return mod?.DatabaseSync ? mod : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadBetterSqlite3Fallback(): Promise<void> {
+  if (betterSqlite3Ctor !== undefined) return;
+  if (!betterSqlite3LoadPromise) {
+    betterSqlite3LoadPromise = (async () => {
+      try {
+        const pkgName = ['better', 'sqlite3'].join('-');
+        const mod = (await import(/* webpackIgnore: true */ pkgName)) as {
+          default?: new (p: string) => SqliteDb;
+        };
+        betterSqlite3Ctor = (mod.default ?? (mod as unknown as new (p: string) => SqliteDb)) || null;
+      } catch {
+        betterSqlite3Ctor = null;
+      }
+    })();
+  }
+  await betterSqlite3LoadPromise;
+}
+
+// On Node 24 / 22.5+, node:sqlite is available built-in and better-sqlite3 is never loaded.
+if (!getBuiltinNodeSqlite()) {
+  void loadBetterSqlite3Fallback();
+}
+
+export async function ensureDbReady(): Promise<void> {
+  if (getBuiltinNodeSqlite()) return;
+  await loadBetterSqlite3Fallback();
+}
+
+function openSqliteDatabase(dbPath: string): { db: SqliteDb; driver: 'node:sqlite' | 'better-sqlite3' } {
+  const builtin = getBuiltinNodeSqlite();
+  if (builtin?.DatabaseSync) {
+    return { db: new builtin.DatabaseSync(dbPath), driver: 'node:sqlite' };
+  }
+  if (betterSqlite3Ctor) {
+    return { db: new betterSqlite3Ctor(dbPath), driver: 'better-sqlite3' };
+  }
+  throw new Error('No SQLite driver available (node:sqlite missing and optional better-sqlite3 unavailable)');
+}
 
 export function getDb(): SqliteDb {
   if (dbInstance) return dbInstance;
 
-  const dataDir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
-  fs.mkdirSync(dataDir, { recursive: true });
-  const dbPath = path.join(dataDir, 'audit-crm.db');
-
-  // Dynamic require keeps Next.js webpack from trying to bundle node:sqlite at build time
-  const req = createRequire(import.meta.url);
-  const { DatabaseSync } = req('node:sqlite') as { DatabaseSync: new (p: string) => SqliteDb };
-  const db = new DatabaseSync(dbPath);
+  const dbPath = getDbFilePath();
+  const opened = openSqliteDatabase(dbPath);
+  const db = opened.db;
+  dbDriver = opened.driver;
 
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -115,8 +177,16 @@ export function getDb(): SqliteDb {
   } else {
     try {
       const parsed = JSON.parse(existingSettings.settings_json) as Partial<AgencySettingsData>;
+      let changed = false;
       if (parsed.agency_tagline === 'Win The Digital Game') {
         parsed.agency_tagline = DEFAULT_AGENCY_SETTINGS.agency_tagline;
+        changed = true;
+      }
+      if (Array.isArray(parsed.team) && parsed.team[0]?.name === 'Amit Sharma') {
+        parsed.team[0].name = 'Siddharth Verma';
+        changed = true;
+      }
+      if (changed) {
         db.prepare('UPDATE agency_settings SET settings_json = ?, updated_at = ? WHERE id = 1').run(
           JSON.stringify(parsed),
           new Date().toISOString()
@@ -129,6 +199,68 @@ export function getDb(): SqliteDb {
 
   dbInstance = db;
   return db;
+}
+
+export function getDatabaseHealth(): {
+  status: 'ok' | 'error';
+  driver: 'node:sqlite' | 'better-sqlite3' | 'none';
+  dbPath: string;
+  error?: string;
+} {
+  try {
+    const db = getDb();
+    db.prepare('SELECT 1 AS ok').get();
+    return { status: 'ok', driver: dbDriver, dbPath: getDbFilePath() };
+  } catch (err) {
+    return {
+      status: 'error',
+      driver: dbDriver,
+      dbPath: getDbFilePath(),
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export function exportDatabaseBackupBuffer(): Buffer {
+  const db = getDb();
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  } catch {
+    // ignore checkpoint errors
+  }
+  return fs.readFileSync(getDbFilePath());
+}
+
+export function restoreDatabaseFromBuffer(buf: Buffer): void {
+  const magic = 'SQLite format 3\0';
+  if (buf.length < 100 || buf.subarray(0, 16).toString('utf8') !== magic) {
+    throw new Error('Invalid SQLite database file');
+  }
+
+  const dbPath = getDbFilePath();
+  if (dbInstance) {
+    try {
+      dbInstance.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      dbInstance.close?.();
+    } catch {
+      // ignore close errors
+    }
+    dbInstance = null;
+  }
+
+  for (const suffix of ['-wal', '-shm']) {
+    const walPath = `${dbPath}${suffix}`;
+    if (fs.existsSync(walPath)) {
+      fs.unlinkSync(walPath);
+    }
+  }
+
+  const tmpRestore = `${dbPath}.restore.tmp`;
+  fs.writeFileSync(tmpRestore, buf);
+  fs.renameSync(tmpRestore, dbPath);
+
+  // Re-initialize & verify schema immediately
+  getDb();
 }
 
 export function getAgencySettings(): AgencySettingsData {

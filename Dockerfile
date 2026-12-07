@@ -25,7 +25,7 @@ RUN npm run build
 
 ENV NODE_ENV=production
 ENV DISABLE_BROWSER_CRAWL=true
-ENV NODE_OPTIONS="--max-old-space-size=160"
+ENV NODE_OPTIONS="--max-old-space-size=512"
 
 EXPOSE 3000
 
