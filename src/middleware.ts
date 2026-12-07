@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  AUDIT_COOKIE_NAME,
-  CALLING_COOKIE_NAME,
-  verifySessionToken,
-} from '@/lib/portal-auth';
+import { CALLING_COOKIE_NAME, verifySessionToken } from '@/lib/portal-auth';
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -28,49 +24,9 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Audit CRM APIs require valid signed audit session cookie
-  if (
-    pathname === '/api/audits' ||
-    pathname.startsWith('/api/audits/') ||
-    pathname === '/api/clients' ||
-    pathname.startsWith('/api/clients/') ||
-    pathname === '/api/settings'
-  ) {
-    const auditToken = req.cookies.get(AUDIT_COOKIE_NAME)?.value;
-    const auditSession = await verifySessionToken(auditToken, 'audit');
-    if (!auditSession) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    return NextResponse.next();
-  }
-
-  // Audit CRM pages (and legacy paths before redirect) require valid signed audit session cookie
-  if (
-    pathname === '/audit' ||
-    pathname.startsWith('/audit/') ||
-    pathname.startsWith('/audits/') ||
-    pathname.startsWith('/clients/') ||
-    pathname === '/settings' ||
-    pathname.startsWith('/settings/')
-  ) {
-    const auditToken = req.cookies.get(AUDIT_COOKIE_NAME)?.value;
-    const auditSession = await verifySessionToken(auditToken, 'audit');
-    if (!auditSession) {
-      return NextResponse.redirect(new URL('/', req.url));
-    }
-    return NextResponse.next();
-  }
-
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: [
-    '/audit',
-    '/audit/:path*',
-    '/audits/:path*',
-    '/clients/:path*',
-    '/settings/:path*',
-    '/api/:path*',
-  ],
+  matcher: ['/api/calling/:path*'],
 };

@@ -1,14 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { LayoutDashboard, Lock, PlusCircle, Settings } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { ArrowLeft, LayoutDashboard, PlusCircle, Settings } from 'lucide-react';
 
 export function NavBar() {
   const pathname = usePathname();
-  const router = useRouter();
-  const [locking, setLocking] = useState(false);
 
   const linkCls = (active: boolean) =>
     `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
@@ -16,18 +13,6 @@ export function NavBar() {
         ? 'bg-[#072a5c] text-white'
         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
     }`;
-
-  const handleLock = async () => {
-    if (locking) return;
-    setLocking(true);
-    try {
-      await fetch('/api/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore
-    }
-    router.push('/');
-    router.refresh();
-  };
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
@@ -61,16 +46,14 @@ export function NavBar() {
             <Settings className="h-4 w-4" />
             <span className="hidden sm:inline">Branding</span>
           </Link>
-          <button
-            type="button"
-            onClick={() => void handleLock()}
-            disabled={locking}
-            className="ml-1 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-[#072a5c] disabled:opacity-60"
-            title="Lock Audit CRM and switch workspace portal"
+          <Link
+            href="/"
+            className="ml-1 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-[#072a5c]"
+            title="Switch workspace portal"
           >
-            <Lock className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Lock / Switch Portal</span>
-          </button>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Switch Portal</span>
+          </Link>
         </nav>
       </div>
     </header>
